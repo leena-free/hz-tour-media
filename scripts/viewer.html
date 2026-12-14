@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>查看素材</title>
+<style>
+:root{--bg:#000;--fg:#f5f5f7;--sub:rgba(255,255,255,.62);--accent:#e60012;}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;-webkit-text-size-adjust:100%;}
+.top{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:linear-gradient(to bottom,rgba(0,0,0,.72),transparent);}
+.back{display:inline-flex;align-items:center;gap:3px;height:32px;padding:0 12px 0 9px;border:none;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(12px);cursor:pointer;}
+.back:active{transform:scale(.96);}
+.name{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;padding:64px 0 110px;min-height:0;}
+.stage img,.stage video{max-width:100%;max-height:100%;display:block;}
+.stage img{-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto;object-fit:contain;}
+.stage video{-webkit-touch-callout:none;background:#000;}
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:12px 16px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(to top,rgba(0,0,0,.82),transparent);text-align:center;}
+.hint{font-size:12.5px;color:var(--sub);line-height:1.6;margin-bottom:10px;}
+.hint b{color:#fff;font-weight:600;}
+.save{display:inline-flex;align-items:center;justify-content:center;height:38px;padding:0 22px;border-radius:999px;background:#fff;color:#111;font-size:13.5px;font-weight:650;text-decoration:none;border:none;cursor:pointer;}
+.save:active{transform:scale(.97);}
+.toast{position:fixed;left:50%;bottom:130px;transform:translate(-50%,8px);background:rgba(255,255,255,.92);color:#111;padding:8px 14px;border-radius:999px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s;z-index:20;max-width:86vw;text-align:center;}
+.toast.show{opacity:1;transform:translate(-50%,0);}
+.save:active{transform:scale(.97);}
+.empty{color:var(--sub);font-size:13px;}
+@media (prefers-reduced-transparency:reduce){
+  .top,.bottom{background:#000;}
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <button class="back" id="backBtn">‹ 返回</button>
+  <span class="name" id="name"></span>
+</div>
+<div class="stage" id="stage"></div>
+<div class="bottom">
+  <p class="hint" id="hint">长按图片，选择「存储到照片 / 保存图片」</p>
+  <a class="save" id="saveBtn" download>保存到相册</a>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var src = q.get("src") || "";
+  var name = q.get("name") || "素材";
+  var type = q.get("type") === "video" ? "video" : "image";
+  var stage = document.getElementById("stage");
+  var save = document.getElementById("saveBtn");
+  var hint = document.getElementById("hint");
+  document.getElementById("name").textContent = name;
+  document.title = name;
+
+  if (!/^(https?:\/\/|assets\/)/i.test(src)){
+    stage.innerHTML = '<span class="empty">素材地址无效</span>';
+    save.style.display = "none";
+    return;
+  }
+
+  if (type === "video"){
+    var v = document.createElement("video");
+    v.src = src; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    stage.appendChild(v);
+    hint.innerHTML = "点播放预览；点下方保存到相册，视频会存到<b>相册/文件</b>";
+  } else {
+    var img = document.createElement("img");
+    img.src = src; img.alt = name;
+    stage.appendChild(img);
+    hint.innerHTML = "点下方保存到相册；若没反应，点右上角 ··· 用浏览器打开";
+  }
+
+  save.href = src;
+  save.setAttribute("download", name);
+
+  var toastEl = document.getElementById("toast"), toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600);
+  }
+
+  /* 预取文件，保证 share 在用户手势内同步触发 */
+  var fileCache = null;
+  fetch(src).then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){
+    if (!b) return;
+    try {
+      fileCache = new File([b], name, { type: b.type || (type === "video" ? "video/mp4" : "image/jpeg") });
+    } catch(e){}
+  }).catch(function(){});
+
+  function download(){
+    var a = document.createElement("a");
+    a.href = src; a.download = name; a.rel = "noopener";
+    document.body.appendChild(a); a.click(); a.remove();
+    toast("已发起下载；若没反应，请点右上角 ··· 用浏览器打开");
+  }
+
+  function shareOrDownload(){
+    if (fileCache && navigator.canShare && navigator.share){
+      try {
+        if (navigator.canShare({ files: [fileCache] })){
+          navigator.share({ files: [fileCache], title: name })
+            .then(function(){ toast("请选择「存储图像 / 存储视频」"); })
+            .catch(function(){ download(); });
+          return;
+        }
+      } catch(e){}
+    }
+    download();
+  }
+
+  function previewOrShare(){
+    var tt = window.tt;
+    if (type === "image" && tt && typeof tt.previewImage === "function"){
+      tt.previewImage({ urls: [src], current: src, fail: shareOrDownload });
+      toast("已打开预览，点右上角保存");
+      return;
+    }
+    shareOrDownload();
+  }
+
+  function jsapiSave(){
+    var tt = window.tt;
+    if (!tt){ shareOrDownload(); return; }
+    var api = type === "video" ? tt.saveVideoToPhotosAlbum : tt.saveImageToPhotosAlbum;
+    if (typeof api !== "function"){ previewOrShare(); return; }
+    try {
+      api({
+        filePath: src,
+        success: function(){ toast("已保存到相册"); },
+        fail: function(){
+          if (typeof tt.downloadFile === "function"){
+            tt.downloadFile({ url: src, success: function(res){
+              var p = res && (res.tempFilePath || res.filePath);
+              if (!p){ previewOrShare(); return; }
+              api({ filePath: p, success: function(){ toast("已保存到相册"); }, fail: previewOrShare });
+            }, fail: previewOrShare });
+          } else {
+            previewOrShare();
+          }
+        }
+      });
+    } catch(e){ previewOrShare(); }
+  }
+
+  save.addEventListener("click", function(e){
+    e.preventDefault();
+    toast("正在准备保存…");
+    jsapiSave();
+  });
+
+  document.getElementById("backBtn").addEventListener("click", function(){
+    if (history.length > 1) history.back();
+    else location.href = "index.html";
+  });
+})();
+</script>
+</body>
+</html>
