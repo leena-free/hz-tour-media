@@ -64,10 +64,10 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
 
   if (type === "video"){
     var v = document.createElement("video");
-    /* 与下面 fetch(src) 的 URL 区分开，避免 Chromium 把媒体请求和 fetch 合并，
-       导致服务端返回整段 200（无 Content-Range）→ 视频无法 range 解码、黑屏 */
-    var vSrc = src + (src.indexOf("?") >= 0 ? "&" : "?") + "v=1";
-    v.src = vSrc; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    /* ⚠️ 必须用干净的原始 URL：GitHub Pages 对带 query 的媒体请求返回的响应
+       无法被媒体元素 range 解码（实测 readyState 永久为 0、黑屏）。
+       缓存污染问题已由「fetch 改为手势预热」解决，无需再改 URL。 */
+    v.src = src; v.controls = true; v.playsInline = true; v.preload = "metadata";
     v.setAttribute("playsinline", "");
     v.addEventListener("error", function(){
       if (!stage.querySelector(".vfail")){
@@ -106,8 +106,7 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
     if (fileCache || warming) return;
     warming = true;
     try {
-      var dlUrl = src + (src.indexOf("?") >= 0 ? "&" : "?") + "dl=1";
-      fetch(dlUrl).then(function(r){
+      fetch(src, { headers: { Range: "bytes=0-" } }).then(function(r){
         return (r.ok || r.status === 206) ? r.blob() : null;
       }).then(function(b){
         if (!b || !b.size) return;
