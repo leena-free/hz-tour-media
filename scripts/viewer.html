@@ -97,14 +97,21 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
     toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600);
   }
 
-  /* 预取文件，保证 share 在用户手势内同步触发 */
+  /* 预取文件，保证 share 在用户手势内同步触发。
+     注意：fetch 与 <video> 必须用不同 URL，且 fetch 带 Range 头。
+     否则浏览器把媒体请求命中到这条无 Range 的 200 响应上 → 视频无法解码黑屏。 */
   var fileCache = null;
-  fetch(src).then(function(r){ return r.ok ? r.blob() : null; }).then(function(b){
-    if (!b) return;
-    try {
-      fileCache = new File([b], name, { type: b.type || (type === "video" ? "video/mp4" : "image/jpeg") });
-    } catch(e){}
-  }).catch(function(){});
+  try {
+    var dlUrl = src + (src.indexOf("?") >= 0 ? "&" : "?") + "dl=1";
+    fetch(dlUrl, { headers: { Range: "bytes=0-" } }).then(function(r){
+      return (r.ok || r.status === 206) ? r.blob() : null;
+    }).then(function(b){
+      if (!b || !b.size) return;
+      try {
+        fileCache = new File([b], name, { type: b.type || (type === "video" ? "video/mp4" : "image/jpeg") });
+      } catch(e){}
+    }).catch(function(){});
+  } catch(e){}
 
   function download(){
     var a = document.createElement("a");
