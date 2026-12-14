@@ -97,21 +97,28 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
     toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600);
   }
 
-  /* 预取文件，保证 share 在用户手势内同步触发。
-     注意：fetch 与 <video> 必须用不同 URL，且 fetch 带 Range 头。
-     否则浏览器把媒体请求命中到这条无 Range 的 200 响应上 → 视频无法解码黑屏。 */
-  var fileCache = null;
-  try {
-    var dlUrl = src + (src.indexOf("?") >= 0 ? "&" : "?") + "dl=1";
-    fetch(dlUrl, { headers: { Range: "bytes=0-" } }).then(function(r){
-      return (r.ok || r.status === 206) ? r.blob() : null;
-    }).then(function(b){
-      if (!b || !b.size) return;
-      try {
-        fileCache = new File([b], name, { type: b.type || (type === "video" ? "video/mp4" : "image/jpeg") });
-      } catch(e){}
-    }).catch(function(){});
-  } catch(e){}
+  /* 预取文件用于 navigator.share。
+     ⚠️ 不能在页面加载时就 fetch：并发的大文件下载会占满连接，
+     让 <video> 媒体请求拿不到 moov → 黑屏（readyState=0 / duration=NaN）。
+     改为「首次用户手势时预热」，此时视频早已加载完毕。 */
+  var fileCache = null, warming = false;
+  function warmCache(){
+    if (fileCache || warming) return;
+    warming = true;
+    try {
+      var dlUrl = src + (src.indexOf("?") >= 0 ? "&" : "?") + "dl=1";
+      fetch(dlUrl).then(function(r){
+        return (r.ok || r.status === 206) ? r.blob() : null;
+      }).then(function(b){
+        if (!b || !b.size) return;
+        try {
+          fileCache = new File([b], name, { type: b.type || (type === "video" ? "video/mp4" : "image/jpeg") });
+        } catch(e){}
+      }).catch(function(){});
+    } catch(e){}
+  }
+  document.addEventListener("pointerdown", warmCache, { passive: true, capture: true });
+  document.addEventListener("touchstart", warmCache, { passive: true, capture: true });
 
   function download(){
     var a = document.createElement("a");
@@ -121,6 +128,7 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
   }
 
   function shareOrDownload(){
+    warmCache();
     if (fileCache && navigator.canShare && navigator.share){
       try {
         if (navigator.canShare({ files: [fileCache] })){
@@ -170,6 +178,7 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
 
   save.addEventListener("click", function(e){
     e.preventDefault();
+    warmCache();
     toast("正在准备保存…");
     jsapiSave();
   });
