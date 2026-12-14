@@ -27,6 +27,7 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
 .toast.show{opacity:1;transform:translate(-50%,0);}
 .save:active{transform:scale(.97);}
 .empty{color:var(--sub);font-size:13px;}
+.vfail{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:80%;text-align:center;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.6;backdrop-filter:blur(10px);}
 @media (prefers-reduced-transparency:reduce){
   .top,.bottom{background:#000;}
 }
@@ -63,7 +64,19 @@ body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSyst
 
   if (type === "video"){
     var v = document.createElement("video");
-    v.src = src; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    /* 与下面 fetch(src) 的 URL 区分开，避免 Chromium 把媒体请求和 fetch 合并，
+       导致服务端返回整段 200（无 Content-Range）→ 视频无法 range 解码、黑屏 */
+    var vSrc = src + (src.indexOf("?") >= 0 ? "&" : "?") + "v=1";
+    v.src = vSrc; v.controls = true; v.playsInline = true; v.preload = "metadata";
+    v.setAttribute("playsinline", "");
+    v.addEventListener("error", function(){
+      if (!stage.querySelector(".vfail")){
+        var d = document.createElement("div");
+        d.className = "vfail";
+        d.innerHTML = "视频无法在当前浏览器内播放，请点下方「保存到相册」或长按下方链接另存。";
+        stage.appendChild(d);
+      }
+    });
     stage.appendChild(v);
     hint.innerHTML = "点播放预览；点下方保存到相册，视频会存到<b>相册/文件</b>";
   } else {
